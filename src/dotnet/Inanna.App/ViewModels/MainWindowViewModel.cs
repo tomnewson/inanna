@@ -17,6 +17,7 @@ public partial class MainWindowViewModel : ObservableObject
     private ApplicationUpdate? _applicationUpdate;
     private bool _checkingApplicationUpdate;
     private string? _deferredApplicationVersion;
+    private bool _qualityPreferenceLoaded;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanDownload))]
@@ -173,6 +174,13 @@ public partial class MainWindowViewModel : ObservableObject
             }
             EngineUnavailable = false;
             OutputFolder = initialized.GetProperty("outputFolder").GetString() ?? string.Empty;
+            if (initialized.TryGetProperty("videoQuality", out var savedQuality) &&
+                savedQuality.ValueKind == JsonValueKind.String &&
+                SliderValueForQuality(savedQuality.GetString()) is { } sliderValue)
+            {
+                VideoQuality = sliderValue;
+            }
+            _qualityPreferenceLoaded = true;
             ToolsReady = initialized.GetProperty("toolsReady").GetBoolean();
             Busy = !ToolsReady;
             StatusText = ToolsReady ? "Ready." : "Checking required tools…";
@@ -376,6 +384,43 @@ public partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    partial void OnVideoQualityChanged(double value)
+    {
+        if (_qualityPreferenceLoaded)
+        {
+            _ = SaveVideoQualityAsync(QualityForSliderValue(value));
+        }
+    }
+
+    private async Task SaveVideoQualityAsync(string quality)
+    {
+        try
+        {
+            await _backend.SendAsync("setVideoQuality", new { quality });
+        }
+        catch
+        {
+            // Remembering the quality is a convenience; a failed save must not interrupt the user.
+        }
+    }
+
+    private static string QualityForSliderValue(double value) => (int)Math.Round(value) switch
+    {
+        <= 0 => "audioOnly",
+        1 => "p1080",
+        2 => "p1440",
+        _ => "best",
+    };
+
+    private static double? SliderValueForQuality(string? quality) => quality switch
+    {
+        "audioOnly" => 0,
+        "p1080" => 1,
+        "p1440" => 2,
+        "best" => 3,
+        _ => null,
+    };
+
     [RelayCommand]
     private async Task StartDownloadAsync()
     {
@@ -385,18 +430,13 @@ public partial class MainWindowViewModel : ObservableObject
         Progress = 0;
         try
         {
-            var selectedQuality = (int)Math.Round(VideoQuality);
-            var quality = selectedQuality switch
-            {
-                1 => "p1080",
-                2 => "p1440",
-                _ => "best",
-            };
+            var quality = QualityForSliderValue(VideoQuality);
+            var audioOnly = quality == "audioOnly";
             var result = await _backend.SendAsync("startDownload", new
             {
                 url = Url,
-                mode = selectedQuality <= 0 ? "audioOnly" : "video",
-                videoQuality = quality,
+                mode = audioOnly ? "audioOnly" : "video",
+                videoQuality = audioOnly ? "best" : quality,
                 outputFolder = OutputFolder,
             });
             _activeOperationId = result.GetProperty("operationId").GetString();

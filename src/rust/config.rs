@@ -18,6 +18,25 @@ const WINDOWS_FILE_RETRY_DELAYS: [Duration; 5] = [
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AppConfig {
     pub output_directory: Option<PathBuf>,
+    #[serde(default, deserialize_with = "deserialize_quality_leniently")]
+    pub video_quality: Option<QualityPreference>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum QualityPreference {
+    AudioOnly,
+    P1080,
+    P1440,
+    Best,
+}
+
+/// An unrecognised saved quality falls back to the default instead of discarding the whole config.
+fn deserialize_quality_leniently<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<QualityPreference>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
@@ -115,18 +134,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn missing_or_unknown_quality_keeps_rest_of_config() {
+        let old: AppConfig = serde_json::from_str(r#"{"output_directory":"C:/Videos"}"#).unwrap();
+        assert_eq!(old.output_directory, Some(PathBuf::from("C:/Videos")));
+        assert_eq!(old.video_quality, None);
+
+        let unknown: AppConfig =
+            serde_json::from_str(r#"{"output_directory":"C:/Videos","video_quality":"p4320"}"#)
+                .unwrap();
+        assert_eq!(unknown.output_directory, Some(PathBuf::from("C:/Videos")));
+        assert_eq!(unknown.video_quality, None);
+
+        let audio: AppConfig = serde_json::from_str(r#"{"video_quality":"audioOnly"}"#).unwrap();
+        assert_eq!(audio.video_quality, Some(QualityPreference::AudioOnly));
+    }
+
+    #[test]
     fn atomic_json_round_trip() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("config.json");
         let expected = AppConfig {
             output_directory: Some(PathBuf::from("C:/Videos")),
+            video_quality: Some(QualityPreference::P1440),
         };
         write_json_atomic(&path, &expected).unwrap();
         let actual: AppConfig = read_json(&path).unwrap().unwrap();
         assert_eq!(actual.output_directory, expected.output_directory);
+        assert_eq!(actual.video_quality, Some(QualityPreference::P1440));
 
         let replacement = AppConfig {
             output_directory: Some(PathBuf::from("D:/Media")),
+            video_quality: None,
         };
         write_json_atomic(&path, &replacement).unwrap();
         let actual: AppConfig = read_json(&path).unwrap().unwrap();

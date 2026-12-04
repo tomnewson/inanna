@@ -1,3 +1,4 @@
+use crate::config::QualityPreference;
 use crate::engine::{AppEngine, BackendError, EngineEvent, ErrorPayload, EventSink};
 use crate::model::{DownloadMode, DownloadRequest, VideoQuality};
 use serde::{Deserialize, Serialize};
@@ -46,6 +47,12 @@ struct EventMessage {
 #[serde(rename_all = "camelCase")]
 struct OutputFolderParams {
     path: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct VideoQualityParams {
+    quality: QualityPreference,
 }
 
 #[derive(Debug, Deserialize)]
@@ -157,6 +164,12 @@ async fn handle_request(
         "setOutputFolder" => {
             parse_params::<OutputFolderParams>(request.params).and_then(|params| {
                 engine.set_output_folder(PathBuf::from(params.path))?;
+                Ok(json!({ "saved": true }))
+            })
+        }
+        "setVideoQuality" => {
+            parse_params::<VideoQualityParams>(request.params).and_then(|params| {
+                engine.set_video_quality(params.quality)?;
                 Ok(json!({ "saved": true }))
             })
         }

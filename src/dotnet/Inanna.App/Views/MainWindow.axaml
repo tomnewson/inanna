@@ -258,9 +258,11 @@
             <HyperlinkButton IsVisible="{Binding HasCompletedFile}"
                              HorizontalAlignment="Left"
                              Foreground="{DynamicResource AppAccentStrong}"
-                             Content="{Binding StatusText}"
                              Command="{Binding OpenFolderCommand}"
-                             AutomationProperties.Name="Show downloaded file in file manager" />
+                             AutomationProperties.Name="Show downloaded file in file manager">
+              <TextBlock Text="{Binding StatusText}"
+                         TextWrapping="Wrap" />
+            </HyperlinkButton>
           </StackPanel>
         </Border>
 

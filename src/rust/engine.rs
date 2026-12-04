@@ -1,5 +1,5 @@
 use crate::{
-    config::{self, AppConfig},
+    config::{self, AppConfig, QualityPreference},
     media::{self, MediaError},
     model::{ActiveToolset, DownloadRequest},
     platform::{self, ToolPlatform},
@@ -33,6 +33,7 @@ pub struct InitializeResult {
     pub backend_version: String,
     pub platform: String,
     pub output_folder: String,
+    pub video_quality: Option<QualityPreference>,
     pub tools_ready: bool,
 }
 
@@ -92,12 +93,10 @@ impl AppEngine {
         let cached = self.manager()?.load_active()?;
         let tools_ready = cached.is_some();
         *self.active_tools.write().await = cached;
-        let configured = self
-            .config
-            .lock()
-            .expect("config mutex poisoned")
-            .output_directory
-            .clone();
+        let (configured, video_quality) = {
+            let saved = self.config.lock().expect("config mutex poisoned");
+            (saved.output_directory.clone(), saved.video_quality)
+        };
         let output = configured
             .or_else(default_download_directory)
             .unwrap_or_else(|| {
@@ -112,6 +111,7 @@ impl AppEngine {
                 .map(|value| value.id.to_owned())
                 .unwrap_or_else(|_| platform::current_platform_id()),
             output_folder: output.to_string_lossy().into_owned(),
+            video_quality,
             tools_ready,
         })
     }
@@ -124,6 +124,16 @@ impl AppEngine {
         }
         let mut saved = self.config.lock().expect("config mutex poisoned");
         saved.output_directory = Some(path);
+        config::write_json_atomic(&self.config_path, &*saved)?;
+        Ok(())
+    }
+
+    pub fn set_video_quality(&self, quality: QualityPreference) -> Result<(), BackendError> {
+        let mut saved = self.config.lock().expect("config mutex poisoned");
+        if saved.video_quality == Some(quality) {
+            return Ok(());
+        }
+        saved.video_quality = Some(quality);
         config::write_json_atomic(&self.config_path, &*saved)?;
         Ok(())
     }

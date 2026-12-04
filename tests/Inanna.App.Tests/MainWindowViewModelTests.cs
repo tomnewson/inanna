@@ -26,6 +26,24 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
+    public async Task InitializeRestoresSavedQualityAndSavesChanges()
+    {
+        var backend = new FakeBackendClient();
+        backend.Enqueue("initialize", Json(
+            $$"""{"backendVersion":"{{ApplicationVersion.Current}}","outputFolder":"C:/Videos","videoQuality":"p1080","toolsReady":true}"""));
+        backend.Enqueue("checkTools", Json(
+            """{"state":"ready","toolsReady":true,"canInstallTools":false,"updateSummary":"","statusText":"Ready."}"""));
+        var viewModel = CreateViewModel(backend);
+
+        await viewModel.InitializeAsync();
+        Assert.Equal(1, viewModel.VideoQuality);
+
+        backend.Enqueue("setVideoQuality", Json("""{"saved":true}"""));
+        viewModel.VideoQuality = 0;
+        Assert.Equal("audioOnly", backend.LastParameters.GetProperty("quality").GetString());
+    }
+
+    [Fact]
     public async Task ToolUpdateDoesNotBlockDownload()
     {
         var backend = new FakeBackendClient();
